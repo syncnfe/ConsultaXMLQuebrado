@@ -22,7 +22,9 @@ namespace ReprocessaNFCom62
                 }
 
                 var service = new NFComEnvioSyncService(options.ConnectionString);
-                ErrorComando result = service.Processar(options.Cnpj, options.NumeroNF);
+                ErrorComando result = options.BuscaAutomatica
+                    ? service.PreprocessarAutomatico()
+                    : service.Preprocessar(options.Cnpj, options.NumerosNF);
 
                 Console.WriteLine();
                 if (!result.Success)

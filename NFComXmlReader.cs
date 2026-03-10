@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 
@@ -19,6 +20,16 @@ namespace ReprocessaNFCom62
 
             XElement infProt = doc.Descendants(ns + "infProt").FirstOrDefault();
             string chave = infProt?.Element(ns + "chNFCom")?.Value;
+            if (string.IsNullOrWhiteSpace(chave))
+            {
+                chave = TryGetChaveFromInfNfComId(doc, ns);
+            }
+
+            if (string.IsNullOrWhiteSpace(chave))
+            {
+                chave = TryGetChaveFromFileName(xmlPath);
+            }
+
             string nProt = infProt?.Element(ns + "nProt")?.Value;
             int? cStat = SafeNullableInt(infProt?.Element(ns + "cStat")?.Value);
             string xMotivo = infProt?.Element(ns + "xMotivo")?.Value;
@@ -41,6 +52,41 @@ namespace ReprocessaNFCom62
                 Serie = serie,
                 NumeroNF = nnf
             };
+        }
+
+        private static string TryGetChaveFromInfNfComId(XDocument doc, XNamespace ns)
+        {
+            XElement infNfCom = doc.Descendants(ns + "infNFCom").FirstOrDefault();
+            string id = infNfCom?.Attribute("Id")?.Value;
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                return null;
+            }
+
+            string semPrefixo = id.StartsWith("NFCom", StringComparison.OrdinalIgnoreCase)
+                ? id.Substring(5)
+                : id;
+
+            string digits = new string(semPrefixo.Where(char.IsDigit).ToArray());
+            return string.IsNullOrWhiteSpace(digits) ? null : digits;
+        }
+
+        private static string TryGetChaveFromFileName(string xmlPath)
+        {
+            string nome = Path.GetFileNameWithoutExtension(xmlPath);
+            if (string.IsNullOrWhiteSpace(nome))
+            {
+                return null;
+            }
+
+            int idx = nome.IndexOf('_');
+            if (idx < 0 || idx >= nome.Length - 1)
+            {
+                return null;
+            }
+
+            string digits = new string(nome.Substring(idx + 1).Where(char.IsDigit).ToArray());
+            return string.IsNullOrWhiteSpace(digits) ? null : digits;
         }
 
         private static int SafeInt(string s, int def)

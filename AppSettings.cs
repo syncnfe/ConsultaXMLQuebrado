@@ -4,7 +4,7 @@ namespace ReprocessaNFCom62
     {
         public const string GuardaBasePath = @"C:\Console Envio NFCom\guarda";
         public const string TempBasePath = @"C:\Console Envio NFCom\temp";
-
+        public const string XmlsBasePath = @"C:\Console Envio NFCom\xmls";
         // Ajuste conforme seu ambiente.
         public const string DefaultConnectionString =
             @"Data Source=.\MSSQL2012;User ID=sa;Password=1;Initial Catalog=erp2015;";

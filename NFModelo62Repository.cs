@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
 
@@ -91,6 +92,81 @@ ORDER BY NotaFiscalID DESC
             }
         }
 
+        public List<NotaPendenteEnvio> ListarPendentesSemEnvio(out ErrorComando erro)
+        {
+            erro = ErrorComando.Ok("OK");
+
+            using (var c = new Connection(_connectionString))
+            {
+                c.ComandoSQL.CommandText = @"
+DECLARE @cnpjExpr NVARCHAR(200) = NULL;
+IF COL_LENGTH('Empresas','CNPJ') IS NOT NULL
+    SET @cnpjExpr = N'e.CNPJ';
+ELSE IF COL_LENGTH('Empresas','CNPJCPF') IS NOT NULL
+    SET @cnpjExpr = N'e.CNPJCPF';
+ELSE IF COL_LENGTH('Empresas','Cnpj') IS NOT NULL
+    SET @cnpjExpr = N'e.Cnpj';
+ELSE IF COL_LENGTH('Empresas','CnpjCpf') IS NOT NULL
+    SET @cnpjExpr = N'e.CnpjCpf';
+
+IF @cnpjExpr IS NULL
+    SET @cnpjExpr = N'''';
+
+DECLARE @sql NVARCHAR(MAX) = N'
+SELECT top 250
+    nf.NotaFiscalID,
+    nf.EmpresaID,
+    nf.NumeroNF,
+    REPLACE(REPLACE(REPLACE(ISNULL(' + @cnpjExpr + N', ''''), ''.'', ''''), ''/'', ''''), ''-'', '''') AS CNPJ
+FROM NFModelo62 nf WITH (NOLOCK)
+LEFT JOIN NFModelo62_Envio eEnvio WITH (NOLOCK) ON eEnvio.NotaFiscalID = nf.NotaFiscalID
+LEFT JOIN Empresas e WITH (NOLOCK) ON e.EmpresaID = nf.EmpresaID
+WHERE nf.Enviada = 1
+  AND eEnvio.NotaFiscalID IS NULL
+  AND nf.Modelo = 62
+ORDER BY nf.DataCadastro DESC, nf.NotaFiscalID DESC;';
+
+EXEC sp_executesql @sql;
+";
+
+                DataTable dt = c.ExecutaSelect(ref erro);
+                if (!erro.Success)
+                {
+                    return new List<NotaPendenteEnvio>();
+                }
+
+                var lista = new List<NotaPendenteEnvio>();
+                if (dt == null || dt.Rows.Count == 0)
+                {
+                    return lista;
+                }
+
+                foreach (DataRow row in dt.Rows)
+                {
+                    if (row["NumeroNF"] == DBNull.Value)
+                    {
+                        continue;
+                    }
+
+                    string cnpj = row["CNPJ"] == DBNull.Value ? null : StringUtils.OnlyDigits(Convert.ToString(row["CNPJ"]));
+                    if (string.IsNullOrWhiteSpace(cnpj))
+                    {
+                        continue;
+                    }
+
+                    lista.Add(new NotaPendenteEnvio
+                    {
+                        NotaFiscalID = row["NotaFiscalID"] == DBNull.Value ? 0 : Convert.ToInt32(row["NotaFiscalID"]),
+                        EmpresaID = row["EmpresaID"] == DBNull.Value ? 0 : Convert.ToInt32(row["EmpresaID"]),
+                        NumeroNF = Convert.ToInt64(row["NumeroNF"]),
+                        Cnpj = cnpj
+                    });
+                }
+
+                return lista;
+            }
+        }
+
         public ErrorComando UpsertEnvio(int notaFiscalId, NFComXmlPayload payload)
         {
             using (var c = new Connection(_connectionString))
@@ -116,6 +192,7 @@ BEGIN
     (
         NotaFiscalID,
         Chave,
+        NumeroLote,
         NumeroProtocolo,
         StatusProtocolo,
         MotivoProtocolo,
@@ -130,6 +207,7 @@ BEGIN
     (
         @NotaFiscalID,
         @Chave,
+        '',
         @NumeroProtocolo,
         @StatusProtocolo,
         @MotivoProtocolo,
@@ -144,7 +222,9 @@ END
 ";
 
                 c.ComandoSQL.Parameters.Add("@NotaFiscalID", SqlDbType.Int).Value = notaFiscalId;
-                c.ComandoSQL.Parameters.Add("@Chave", SqlDbType.VarChar, 60).Value = (object)payload.Chave ?? DBNull.Value;
+                c.ComandoSQL.Parameters.Add("@Chave", SqlDbType.VarChar, 60).Value = string.IsNullOrWhiteSpace(payload.Chave)
+                    ? string.Empty
+                    : (object)payload.Chave;
                 c.ComandoSQL.Parameters.Add("@NumeroProtocolo", SqlDbType.VarChar, 60).Value = (object)payload.NumeroProtocolo ?? DBNull.Value;
                 c.ComandoSQL.Parameters.Add("@StatusProtocolo", SqlDbType.Int).Value = (object)payload.StatusProtocolo ?? DBNull.Value;
                 c.ComandoSQL.Parameters.Add("@MotivoProtocolo", SqlDbType.VarChar, 500).Value = (object)payload.MotivoProtocolo ?? DBNull.Value;
